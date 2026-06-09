@@ -1,0 +1,654 @@
+from tkinter import *
+from tkinter import ttk, messagebox
+from PIL import Image, ImageTk
+import os
+import mysql.connector
+from mysql.connector import Error
+import cv2
+
+# --- CONFIG: update these with your MySQL credentials ---
+DB_CONFIG = {
+    "host": "localhost",
+    "user": "root",              # change if you use another user
+    "password": "up78Hw@4263", # <-- PUT your MySQL password here
+    "database": "face_attendance" # DB name you created
+}
+# ------------------------------------------------------
+
+def connect_db():
+    """Return a new MySQL connection using DB_CONFIG."""
+    return mysql.connector.connect(
+        host=DB_CONFIG["host"],
+        user=DB_CONFIG["user"],
+        password=DB_CONFIG["password"],
+        database=DB_CONFIG["database"],
+    )
+
+class Student:
+    """Modernized Student management UI (MySQL-backed)."""
+
+    def __init__(self, root):
+        self.root = root
+        self.root.geometry("1200x800+50+20")
+        self.root.title("Student Management")
+
+        # Styling
+        ACCENT = "#6C63FF"
+        TITLE_FONT = ("Segoe UI", 18, "bold")
+        LABEL_FONT = ("Segoe UI", 11)
+        ENTRY_FONT = ("Segoe UI", 11)
+
+        style = ttk.Style(self.root)
+        try:
+            # Accent buttons (used by Capture Photo) should have black text for better contrast
+            style.configure("Accent.TButton", background=ACCENT, foreground="black")
+            style.configure("Secondary.TButton", background="#F4F4F8", foreground="#333333")
+            style.configure("Save.TButton", background="#1abc9c", foreground="white")
+            style.map("Save.TButton",
+                      background=[('active', '#16a085'), ('!disabled', '#1abc9c')],
+                      foreground=[('disabled', '#d9d9d9'), ('!disabled', 'white')])
+        except Exception:
+            pass
+
+        # Variables
+        self.var_dep = StringVar()
+        self.var_course = StringVar()
+        self.var_year = StringVar()
+        self.var_sem = StringVar()
+        self.var_student_id = StringVar()
+        self.var_student_name = StringVar()
+        self.var_division = StringVar()
+        self.var_roll_no = StringVar()
+        self.var_gender = StringVar()
+        self.var_dob = StringVar()
+        self.var_email = StringVar()
+        self.var_phone = StringVar()
+        self.var_address = StringVar()
+        self.var_teacher_name = StringVar()
+        self.var_radio1 = IntVar(value=0)  # photo sample: 1=yes,0=no
+
+        # Top title
+        title = Frame(self.root, bg=ACCENT)
+        title.pack(fill=X)
+        Label(title, text="Students Management", bg=ACCENT, fg="white", font=TITLE_FONT, padx=12, pady=8).pack(side=LEFT)
+
+        # Main content (responsive two-column grid)
+        content = Frame(self.root, bg="#f7f8ff")
+        content.pack(fill=BOTH, expand=1, padx=12, pady=12)
+
+        content.grid_rowconfigure(0, weight=1)
+        content.grid_columnconfigure(0, weight=1)
+        content.grid_columnconfigure(1, weight=3)
+
+        left = Frame(content, bg="white", bd=1, relief=RIDGE)
+        left.grid(row=0, column=0, sticky='nsew', padx=(6, 6), pady=6)
+
+        course_frame = LabelFrame(left, text="Course Details", font=("Segoe UI", 12, "bold"), padx=8, pady=8)
+        course_frame.pack(fill=X, padx=10, pady=8)
+
+        ttk.Label(course_frame, text="Department:", font=LABEL_FONT).grid(row=0, column=0, sticky=W, padx=6, pady=6)
+        dep_cb = ttk.Combobox(course_frame, textvariable=self.var_dep, state="readonly", width=30)
+        dep_cb["values"] = ("Select Department", "Computer Science", "AIML", "IT", "Civil Engineering", "Mechanical Engineering", "Electrical Engineering")
+        dep_cb.current(0)
+        dep_cb.grid(row=0, column=1, padx=6, pady=6)
+
+        ttk.Label(course_frame, text="Course:", font=LABEL_FONT).grid(row=1, column=0, sticky=W, padx=6, pady=6)
+        course_cb = ttk.Combobox(course_frame, textvariable=self.var_course, state="readonly", width=30)
+        course_cb["values"] = ("Select Course", "B.Tech", "M.Tech", "MBA", "BBA", "BCA", "MCA")
+        course_cb.current(0)
+        course_cb.grid(row=1, column=1, padx=6, pady=6)
+
+        ttk.Label(course_frame, text="Year:", font=LABEL_FONT).grid(row=2, column=0, sticky=W, padx=6, pady=6)
+        year_cb = ttk.Combobox(course_frame, textvariable=self.var_year, state="readonly", width=30)
+        year_cb["values"] = ("Select Year", "2020-21", "2021-22", "2022-23", "2023-24", "2024-25")
+        year_cb.current(0)
+        year_cb.grid(row=2, column=1, padx=6, pady=6)
+
+        ttk.Label(course_frame, text="Semester:", font=LABEL_FONT).grid(row=3, column=0, sticky=W, padx=6, pady=6)
+        sem_cb = ttk.Combobox(course_frame, textvariable=self.var_sem, state="readonly", width=30)
+        sem_cb["values"] = ("Select Semester", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th")
+        sem_cb.current(0)
+        sem_cb.grid(row=3, column=1, padx=6, pady=6)
+
+        info_frame = LabelFrame(left, text="Student Details", font=("Segoe UI", 12, "bold"), padx=8, pady=8)
+        info_frame.pack(fill=BOTH, expand=1, padx=10, pady=(0, 8))
+
+        ttk.Label(info_frame, text="Student ID:", font=LABEL_FONT).grid(row=0, column=0, sticky=W, padx=6, pady=6)
+        ttk.Entry(info_frame, textvariable=self.var_student_id, font=ENTRY_FONT, width=26).grid(row=0, column=1, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="Student Name:", font=LABEL_FONT).grid(row=0, column=2, sticky=W, padx=6, pady=6)
+        ttk.Entry(info_frame, textvariable=self.var_student_name, font=ENTRY_FONT, width=26).grid(row=0, column=3, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="Division:", font=LABEL_FONT).grid(row=1, column=0, sticky=W, padx=6, pady=6)
+        div_cb = ttk.Combobox(info_frame, textvariable=self.var_division, state="readonly", width=24)
+        div_cb["values"] = (" ", "A", "B", "C")
+        div_cb.current(0)
+        div_cb.grid(row=1, column=1, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="Roll No:", font=LABEL_FONT).grid(row=1, column=2, sticky=W, padx=6, pady=6)
+        ttk.Entry(info_frame, textvariable=self.var_roll_no, font=ENTRY_FONT, width=26).grid(row=1, column=3, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="Gender:", font=LABEL_FONT).grid(row=2, column=0, sticky=W, padx=6, pady=6)
+        gender_cb = ttk.Combobox(info_frame, textvariable=self.var_gender, state="readonly", width=24)
+        gender_cb["values"] = (" ", "Male", "Female", "Other")
+        gender_cb.current(0)
+        gender_cb.grid(row=2, column=1, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="DOB:", font=LABEL_FONT).grid(row=2, column=2, sticky=W, padx=6, pady=6)
+        ttk.Entry(info_frame, textvariable=self.var_dob, font=ENTRY_FONT, width=26).grid(row=2, column=3, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="Email:", font=LABEL_FONT).grid(row=3, column=0, sticky=W, padx=6, pady=6)
+        ttk.Entry(info_frame, textvariable=self.var_email, font=ENTRY_FONT, width=26).grid(row=3, column=1, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="Phone:", font=LABEL_FONT).grid(row=3, column=2, sticky=W, padx=6, pady=6)
+        ttk.Entry(info_frame, textvariable=self.var_phone, font=ENTRY_FONT, width=26).grid(row=3, column=3, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="Address:", font=LABEL_FONT).grid(row=4, column=0, sticky=W, padx=6, pady=6)
+        ttk.Entry(info_frame, textvariable=self.var_address, font=ENTRY_FONT, width=26).grid(row=4, column=1, padx=6, pady=6)
+
+        ttk.Label(info_frame, text="Teacher:", font=LABEL_FONT).grid(row=4, column=2, sticky=W, padx=6, pady=6)
+        ttk.Entry(info_frame, textvariable=self.var_teacher_name, font=ENTRY_FONT, width=26).grid(row=4, column=3, padx=6, pady=6)
+
+        radio_frame = Frame(info_frame, bg="#ffffff")
+        radio_frame.grid(row=5, column=0, columnspan=4, pady=8, sticky=W, padx=6)
+        ttk.Label(radio_frame, text="Photo Sample:", font=LABEL_FONT).pack(side=LEFT, padx=(0, 8))
+        Radiobutton(radio_frame, text="Take Photo Sample", variable=self.var_radio1, value=1, bg="#ffffff").pack(side=LEFT, padx=8)
+        Radiobutton(radio_frame, text="No Photo Sample", variable=self.var_radio1, value=0, bg="#ffffff").pack(side=LEFT, padx=8)
+
+        action_frame = Frame(left, bg="#ffffff")
+        action_frame.pack(fill=X, padx=10, pady=(0, 8))
+        for i in range(4):
+            action_frame.grid_columnconfigure(i, weight=1)
+
+        btn_save = ttk.Button(action_frame, text="Save", command=self.add_data, style="Secondary.TButton")
+        btn_update = ttk.Button(action_frame, text="Update", command=self.update_data, style="Secondary.TButton")
+        btn_delete = ttk.Button(action_frame, text="Delete", command=self.delete_data, style="Secondary.TButton")
+        btn_reset = ttk.Button(action_frame, text="Reset", command=self.reset_data, style="Secondary.TButton")
+
+        btn_save.grid(row=0, column=0, sticky='ew', padx=6, pady=6)
+        btn_update.grid(row=0, column=1, sticky='ew', padx=6, pady=6)
+        btn_delete.grid(row=0, column=2, sticky='ew', padx=6, pady=6)
+        btn_reset.grid(row=0, column=3, sticky='ew', padx=6, pady=6)
+
+        # Capture face/photo button (spans full width under action buttons)
+        btn_capture = ttk.Button(action_frame, text="Capture Photo", command=self.capture_face, style="Accent.TButton")
+        btn_capture.grid(row=1, column=0, columnspan=4, sticky='ew', padx=6, pady=(4,6))
+
+        right = Frame(content, bg="white", bd=1, relief=RIDGE)
+        right.grid(row=0, column=1, sticky='nsew', padx=(6, 6), pady=6)
+
+        try:
+            img_r = Image.open(r"C:\Users\yadav\OneDrive\Desktop\Face_Recorgination_Attendance_System\images\22.png.png")
+            img_r = img_r.resize((560,110), Image.Resampling.LANCZOS)
+            self.photoimg_right = ImageTk.PhotoImage(img_r)
+            Label(right, image=self.photoimg_right, bd=0).pack(pady=6)
+        except Exception:
+            Label(right, text="Student Attendance", font=("Segoe UI", 14, "bold"), bg="#ffffff").pack(pady=6)
+
+        search_frame = Frame(right, bg="#ffffff")
+        search_frame.pack(fill=X, padx=8, pady=(0, 6))
+        ttk.Label(search_frame, text="Search:", font=LABEL_FONT).pack(side=LEFT, padx=6)
+        sc = ttk.Combobox(search_frame, state="readonly", values=("SELECT", "All", "Name", "Roll_No", "Phone_No", "Student_ID"), width=12)
+        sc.current(0)
+        sc.pack(side=LEFT, padx=6)
+        self._search_by = sc
+        self._search_val = StringVar()
+        # keep a reference to the entry so we can bind Enter to search
+        self._search_entry = ttk.Entry(search_frame, width=20, textvariable=self._search_val)
+        self._search_entry.pack(side=LEFT, padx=6)
+        # allow Enter key to trigger search
+        self._search_entry.bind('<Return>', lambda e: self.search_data())
+        ttk.Button(search_frame, text="Search", style="Secondary.TButton", command=self.search_data).pack(side=LEFT, padx=6)
+        ttk.Button(search_frame, text="Show All", style="Secondary.TButton", command=self.show_all).pack(side=LEFT, padx=6)
+        # Clear button to empty search quickly
+        ttk.Button(search_frame, text="Clear", style="Secondary.TButton", command=lambda: (self._search_val.set(""), self._search_by.current(0))).pack(side=LEFT, padx=6)
+
+        table_frame = Frame(right, bg="#ffffff")
+        table_frame.pack(fill=BOTH, expand=1, padx=8, pady=6)
+
+        cols = [
+            ("dep", "Department"), ("course", "Course"), ("year", "Year"), ("sem", "Semester"),
+            ("sid", "Student ID"), ("name", "Student Name"), ("div", "Division"), ("roll", "Roll No"),
+            ("gender", "Gender"), ("dob", "DOB"), ("email", "Email"), ("phone", "Phone"),
+            ("address", "Address"), ("teacher", "Teacher"), ("photo", "Photo")
+        ]
+        col_ids = [c[0] for c in cols]
+        self.student_table = ttk.Treeview(table_frame, columns=col_ids, show="headings")
+        self._col_weights = {c[0]: 1 for c in cols}
+        self._col_weights.update({"name": 3, "email": 2, "address": 2, "dob": 2, "teacher": 2})
+        self._fixed_columns = {"sid": 120}
+        for cid, label in cols:
+            self.student_table.heading(cid, text=label)
+            if cid in ("name", "email", "address", "dob", "teacher"):
+                self.student_table.column(cid, width=140, minwidth=80, stretch=True, anchor=W)
+            elif cid == "sid":
+                self.student_table.column(cid, width=self._fixed_columns.get('sid', 120), minwidth=80, stretch=False, anchor=W)
+            else:
+                self.student_table.column(cid, width=90, minwidth=60, stretch=True, anchor=W)
+
+        def _on_table_resize(event):
+            try:
+                total = self.student_table.winfo_width()
+                if total <= 0:
+                    return
+                fixed_total = sum(self._fixed_columns.get(c, 0) for c in col_ids)
+                flexible_total = max(total - fixed_total, 0)
+                total_weight = sum(self._col_weights.get(c, 1) for c in col_ids if c not in self._fixed_columns)
+                for cid in col_ids:
+                    if cid in self._fixed_columns:
+                        self.student_table.column(cid, width=self._fixed_columns[cid])
+                        continue
+                    w = int(flexible_total * (self._col_weights.get(cid, 1) / total_weight)) if total_weight > 0 else 80
+                    if w < 60:
+                        w = 60
+                    self.student_table.column(cid, width=w)
+            except Exception:
+                pass
+
+        self.student_table.bind("<Configure>", _on_table_resize)
+
+        vsb = ttk.Scrollbar(table_frame, orient=VERTICAL, command=self.student_table.yview)
+        hsb = ttk.Scrollbar(table_frame, orient=HORIZONTAL, command=self.student_table.xview)
+        self.student_table.configure(yscroll=vsb.set, xscroll=hsb.set)
+        vsb.pack(side=RIGHT, fill=Y)
+        hsb.pack(side=BOTTOM, fill=X)
+        self.student_table.pack(fill=BOTH, expand=1)
+
+        try:
+            self.student_table.update_idletasks()
+            _on_table_resize(None)
+        except Exception:
+            pass
+
+        # pagination state
+        self._page = 1
+        self._page_size = 20
+        self._last_base = None
+        self._last_params = ()
+        self._count_sql = None
+
+        # pagination controls (placed under the table)
+        pag_frame = Frame(right, bg="#ffffff")
+        pag_frame.pack(fill=X, padx=8, pady=(4,0))
+        self._btn_prev = ttk.Button(pag_frame, text="◀ Prev", command=lambda: self._change_page(-1), style="Secondary.TButton")
+        self._lbl_page = ttk.Label(pag_frame, text="Page 1", font=("Segoe UI", 10))
+        self._btn_next = ttk.Button(pag_frame, text="Next ▶", command=lambda: self._change_page(1), style="Secondary.TButton")
+        self._btn_prev.pack(side=LEFT, padx=(0,6))
+        self._lbl_page.pack(side=LEFT, padx=6)
+        self._btn_next.pack(side=LEFT, padx=6)
+
+        # bind selection -> populate form
+        self.student_table.bind("<<TreeviewSelect>>", self._on_row_select)
+
+        # ensure MySQL table exists and load first page
+        try:
+            self._ensure_db()
+            self.fetch_data()
+        except Exception as e:
+            # show error later if actions fail
+            print("DB init error:", e)
+
+    # ---------------- DB operations ----------------
+    def _ensure_db(self):
+        """Ensure the MySQL table exists. (Will create table if missing.)"""
+        create_sql = """
+        CREATE TABLE IF NOT EXISTS students (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            dep VARCHAR(100),
+            course VARCHAR(100),
+            year VARCHAR(50),
+            sem VARCHAR(50),
+            sid VARCHAR(50) UNIQUE,
+            name VARCHAR(150),
+            div VARCHAR(20),
+            roll VARCHAR(50),
+            gender VARCHAR(20),
+            dob VARCHAR(50),
+            email VARCHAR(150),
+            phone VARCHAR(20),
+            address VARCHAR(255),
+            teacher VARCHAR(150),
+            photo VARCHAR(255)
+        );
+        """
+        conn = None
+        try:
+            conn = connect_db()
+            cur = conn.cursor()
+            cur.execute(create_sql)
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+
+    def add_data(self):
+        dep = self.var_dep.get().strip()
+        sid = self.var_student_id.get().strip()
+        sname = self.var_student_name.get().strip()
+
+        if dep == "Select Department" or sid == "" or sname == "":
+            messagebox.showerror("Error", "Department, Student ID and Name are required", parent=self.root)
+            return
+
+        values = (
+            dep,
+            self.var_course.get().strip(),
+            self.var_year.get().strip(),
+            self.var_sem.get().strip(),
+            sid,
+            sname,
+            self.var_division.get().strip(),
+            self.var_roll_no.get().strip(),
+            self.var_gender.get().strip(),
+            self.var_dob.get().strip(),
+            self.var_email.get().strip(),
+            self.var_phone.get().strip(),
+            self.var_address.get().strip(),
+            self.var_teacher_name.get().strip(),
+            "",
+        )
+
+        sql = """
+            
+           INSERT INTO students
+           (dep, course, year, sem, sid, name, `div`, roll, gender, dob, email, phone, address, teacher, photo)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+
+        """
+
+        conn = None
+        try:
+            conn = connect_db()
+            cur = conn.cursor()
+            cur.execute(sql, values)
+            conn.commit()
+            messagebox.showinfo("Success", "Student details added", parent=self.root)
+            self.fetch_data()
+        except Error as e:
+            # duplicate key (sid) will be reported here
+            messagebox.showerror("Error", f"MySQL Error: {e}", parent=self.root)
+        finally:
+            if conn:
+                conn.close()
+
+    def fetch_data(self):
+        # prepare paginated fetch (reset to first page)
+        self._page = 1
+        self._last_params = ()
+        self._count_sql = "SELECT COUNT(*) FROM students"
+        self._last_base = "SELECT dep, course, year, sem, sid, name, `div`, roll, gender, dob, email, phone, address, teacher, photo FROM students"
+        self._load_page()
+
+    def get_selected_item(self):
+        sel = self.student_table.focus()
+        if not sel:
+            return None
+        return self.student_table.item(sel)['values']
+
+    def _on_row_select(self, event=None):
+        """Populate the left form when a row is selected and remember original sid."""
+        sel = self.student_table.focus()
+        if not sel:
+            return
+        vals = self.student_table.item(sel)['values']
+        if not vals:
+            return
+        # mapping according to columns: dep, course, year, sem, sid, name, div, roll, gender, dob, email, phone, address, teacher, photo
+        try:
+            self.var_dep.set(vals[0] or "Select Department")
+            self.var_course.set(vals[1] or "")
+            self.var_year.set(vals[2] or "")
+            self.var_sem.set(vals[3] or "")
+            self.var_student_id.set(vals[4] or "")
+            self.var_student_name.set(vals[5] or "")
+            self.var_division.set(vals[6] or " ")
+            self.var_roll_no.set(vals[7] or "")
+            self.var_gender.set(vals[8] or " ")
+            self.var_dob.set(vals[9] or "")
+            self.var_email.set(vals[10] or "")
+            self.var_phone.set(vals[11] or "")
+            self.var_address.set(vals[12] or "")
+            self.var_teacher_name.set(vals[13] or "")
+            # remember original sid for updates
+            self._selected_sid = vals[4]
+        except Exception:
+            self._selected_sid = None
+
+    def update_data(self):
+        # require a selected original sid to update the correct row
+        original = getattr(self, '_selected_sid', None)
+        if not original:
+            messagebox.showwarning("Select", "Please select a record to update (click a row first)", parent=self.root)
+            return
+
+        new_sid = self.var_student_id.get().strip()
+
+        sql = """
+            UPDATE students SET dep=%s, course=%s, year=%s, sem=%s, sid=%s, name=%s, `div`=%s, roll=%s, gender=%s,
+                dob=%s, email=%s, phone=%s, address=%s, teacher=%s, photo=%s WHERE sid=%s
+        """
+        params = (
+            self.var_dep.get().strip(),
+            self.var_course.get().strip(),
+            self.var_year.get().strip(),
+            self.var_sem.get().strip(),
+            new_sid,
+            self.var_student_name.get().strip(),
+            self.var_division.get().strip(),
+            self.var_roll_no.get().strip(),
+            self.var_gender.get().strip(),
+            self.var_dob.get().strip(),
+            self.var_email.get().strip(),
+            self.var_phone.get().strip(),
+            self.var_address.get().strip(),
+            self.var_teacher_name.get().strip(),
+            "",
+            original,
+        )
+
+        conn = None
+        try:
+            conn = connect_db()
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            if cur.rowcount == 0:
+                messagebox.showwarning("Not updated", "No record was updated. The original Student ID may not exist.", parent=self.root)
+            else:
+                conn.commit()
+                messagebox.showinfo("Updated", "Record updated", parent=self.root)
+                # refresh and keep selection on the (possibly new) sid
+                self.fetch_data()
+                self._selected_sid = new_sid
+        except Error as e:
+            messagebox.showerror("Error", f"Failed to update: {e}", parent=self.root)
+        finally:
+            if conn:
+                conn.close()
+
+    def delete_data(self):
+        sel = self.get_selected_item()
+        if not sel:
+            messagebox.showwarning("Select", "Please select a record to delete", parent=self.root)
+            return
+        sid = sel[4]  # sid is the 5th column in the table view
+        ans = messagebox.askyesno("Confirm", "Delete selected record?", parent=self.root)
+        if not ans:
+            return
+
+        conn = None
+        try:
+            conn = connect_db()
+            cur = conn.cursor()
+            cur.execute("DELETE FROM students WHERE sid=%s", (sid,))
+            conn.commit()
+            messagebox.showinfo("Deleted", "Record deleted", parent=self.root)
+            self.fetch_data()
+        except Error as e:
+            messagebox.showerror("Error", f"Failed to delete: {e}", parent=self.root)
+        finally:
+            if conn:
+                conn.close()
+
+    def reset_data(self):
+        self.var_dep.set("Select Department")
+        self.var_course.set("")
+        self.var_year.set("")
+        self.var_sem.set("")
+        self.var_student_id.set("")
+        self.var_student_name.set("")
+        self.var_division.set(" ")
+        self.var_roll_no.set("")
+        self.var_gender.set(" ")
+        self.var_dob.set("")
+        self.var_email.set("")
+        self.var_phone.set("")
+        self.var_address.set("")
+        self.var_teacher_name.set("")
+
+    def capture_face(self):
+        """Launch the external capture_attendance.run_capture in a background thread.
+
+        This keeps the GUI responsive and reuses the existing capture script.
+        """
+        sid = self.var_student_id.get().strip()
+        try:
+            from capture_attendance import run_capture
+        except Exception as e:
+            messagebox.showerror("Capture Error", f"Failed to start capture: {e}", parent=self.root)
+            return
+
+        import threading
+
+        def _runner():
+            try:
+                # Call run_capture with sid when available so the script doesn't prompt.
+                if sid:
+                    run_capture(sid)
+                else:
+                    run_capture()
+            except Exception as ex:
+                # print to console; GUI thread should remain stable
+                print('Capture thread error:', ex)
+
+        threading.Thread(target=_runner, daemon=True).start()
+
+    def search_data(self):
+        try:
+            sb = getattr(self, '_search_by', None)
+            sval = getattr(self, '_search_val', None)
+            if sb is None or sval is None:
+                return
+            field = sb.get()
+            term = sval.get().strip()
+            if field == "SELECT" or term == "":
+                messagebox.showwarning("Input", "Please select search field and enter a search term", parent=self.root)
+                return
+            # support multi-field 'All' search
+            if field == 'All':
+                where = "(name LIKE %s OR roll LIKE %s OR sid LIKE %s OR phone LIKE %s)"
+                params = (f"%{term}%",) * 4
+            else:
+                db_field = {
+                    'Name': 'name',
+                    'Roll_No': 'roll',
+                    'Phone_No': 'phone',
+                    'Student_ID': 'sid'
+                }.get(field, None)
+                if not db_field:
+                    messagebox.showwarning("Search", "Unsupported search field", parent=self.root)
+                    return
+                where = f"({db_field} LIKE %s)"
+                params = (f"%{term}%",)
+
+            self._page = 1
+            self._last_base = "SELECT dep, course, year, sem, sid, name, `div`, roll, gender, dob, email, phone, address, teacher, photo FROM students WHERE " + where
+            self._count_sql = "SELECT COUNT(*) FROM students WHERE " + where
+            self._last_params = params
+            self._load_page()
+        except Error as e:
+            messagebox.showerror("Error", f"Search failed: {e}", parent=self.root)
+
+    def _load_page(self):
+        """Load current page using self._last_base, self._last_params, self._page and _page_size."""
+        if not self._last_base:
+            # fallback to full table
+            self.fetch_data()
+            return
+
+        # get total count
+        total = 0
+        conn = None
+        try:
+            conn = connect_db()
+            cur = conn.cursor()
+            if self._count_sql:
+                cur.execute(self._count_sql, self._last_params)
+                total = cur.fetchone()[0]
+            else:
+                cur.execute("SELECT COUNT(*) FROM students")
+                total = cur.fetchone()[0]
+        except Exception:
+            total = 0
+        finally:
+            try:
+                if conn:
+                    conn.close()
+            except Exception:
+                pass
+
+        total_pages = max(1, (total + self._page_size - 1) // self._page_size)
+        if self._page < 1:
+            self._page = 1
+        if self._page > total_pages:
+            self._page = total_pages
+
+        offset = (self._page - 1) * self._page_size
+        pag_query = self._last_base + " ORDER BY id LIMIT %s OFFSET %s"
+        params = tuple(list(self._last_params) + [self._page_size, offset])
+
+        # fetch page rows
+        try:
+            conn = connect_db()
+            cur = conn.cursor()
+            cur.execute(pag_query, params)
+            rows = cur.fetchall()
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to load page: {e}", parent=self.root)
+            rows = []
+        finally:
+            try:
+                if conn:
+                    conn.close()
+            except Exception:
+                pass
+
+        # populate table
+        for r in self.student_table.get_children():
+            self.student_table.delete(r)
+        for row in rows:
+            self.student_table.insert("", "end", values=row)
+
+        # friendly message if no rows
+        if total == 0:
+            messagebox.showinfo("No results", "No records found.", parent=self.root)
+
+        # update pagination controls
+        try:
+            self._lbl_page.config(text=f"Page {self._page} / {total_pages} ({total} rows)")
+            self._btn_prev.config(state=("disabled" if self._page <= 1 else "normal"))
+            self._btn_next.config(state=("disabled" if self._page >= total_pages else "normal"))
+        except Exception:
+            pass
+
+    def _change_page(self, delta):
+        self._page = max(1, self._page + delta)
+        self._load_page()
+
+    def show_all(self):
+        self.fetch_data()
+
+
+if __name__ == "__main__":
+    root = Tk()
+    app = Student(root)
+    root.mainloop()

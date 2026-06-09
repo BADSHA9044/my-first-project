@@ -1,0 +1,83 @@
+import cv2
+import pickle
+import time
+from datetime import datetime, date
+from pathlib import Path
+
+# Import DB helpers from capture_attendance
+from capture_attendance import insert_attendance, student_name_for_sid, ensure_attendance_table
+
+# ---------- paths ----------
+MODEL_DIR = Path(__file__).parent / "models"
+IMG_DIR = Path(__file__).parent / "images" / "faces"
+model_path = MODEL_DIR / "lbph_model.yml"
+labels_path = MODEL_DIR / "labels.pkl"
+
+# ---------- load trained model ----------
+print(" Loading trained model...")
+recognizer = cv2.face.LBPHFaceRecognizer_create()
+recognizer.read(str(model_path))
+
+with open(labels_path, "rb") as f:
+    rev_map = pickle.load(f)  # int -> sid
+
+print(" Model loaded successfully!")
+
+# ---------- initialize cascade ----------
+cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+cascade = cv2.CascadeClassifier(cascade_path)
+
+# ---------- camera setup ----------
+cap = cv2.VideoCapture(0)
+if not cap.isOpened():
+    print(" Cannot open camera.")
+    exit()
+
+time.sleep(1)
+print(" Camera ready. Look at the camera...")
+
+ensure_attendance_table()
+recognized_today = set()
+CONFIDENCE_THRESHOLD = 70  # smaller = stricter (recommended: 60–80)
+
+while True:
+    ret, frame = cap.read()
+    if not ret:
+        break
+
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80))
+
+    for (x, y, w, h) in faces:
+        face = gray[y:y+h, x:x+w]
+        face = cv2.resize(face, (200, 200))
+        label, confidence = recognizer.predict(face)
+        sid = rev_map.get(label, "Unknown")
+
+        if confidence < CONFIDENCE_THRESHOLD:
+            name = student_name_for_sid(sid) or sid
+            color = (0, 255, 0)
+            text = f"{name} ({confidence:.0f})"
+            # mark attendance once per day
+            if sid not in recognized_today:
+                print(f" Recognized {sid} ({name}) with confidence {confidence:.1f}")
+                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                photo_path = IMG_DIR / f"{sid}_{ts}.jpg"
+                cv2.imwrite(str(photo_path), face)
+                insert_attendance(sid, name, photo_path)
+                recognized_today.add(sid)
+        else:
+            color = (0, 0, 255)
+            text = "Unknown"
+
+        cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
+        cv2.putText(frame, text, (x, y - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+
+    cv2.imshow("Face Recognition - Press q to Quit", frame)
+
+    if cv2.waitKey(1) & 0xFF == ord('q'):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
+print(" Recognition session ended.")

@@ -1,0 +1,30 @@
+import mysql.connector
+from mysql.connector import Error
+
+# ✏️  Fill these with your own MySQL details.
+DB_CONFIG = {
+    "host": "localhost",
+    "user": "root",              # usually 'root'
+    "password": "up78Hw@4263", # replace this with your real MySQL password
+    "database": "face_attendance"           # or whatever database name you created
+}
+
+def main():
+    try:
+        conn = mysql.connector.connect(**DB_CONFIG)
+        if conn.is_connected():
+            print(" Connected to MySQL!")
+            cur = conn.cursor()
+            cur.execute("SHOW TABLES;")
+            tables = cur.fetchall()
+            print("Tables in this database:")
+            for t in tables:
+                print(" -", t[0])
+            conn.close()
+        else:
+            print(" Failed to connect.")
+    except Error as e:
+        print("MySQL connection error:", e)
+
+if __name__ == "__main__":
+    main()

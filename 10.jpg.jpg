@@ -1,0 +1,92 @@
+"""
+Small asset generator for this project.
+Creates:
+ - images/animated_banner.gif  (wide gradient animation)
+ - images/icon_pulse.gif       (small pulsing circle)
+
+Run: python generate_assets.py
+"""
+from PIL import Image, ImageDraw
+import math
+import os
+
+BASE = os.path.dirname(__file__)
+IMG_DIR = os.path.join(BASE, "images")
+os.makedirs(IMG_DIR, exist_ok=True)
+
+# Banner GIF
+BANNER_PATH = os.path.join(IMG_DIR, "animated_banner.gif")
+W, H = 1610, 180
+FRAMES = 30
+frames = []
+for i in range(FRAMES):
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    t = i / FRAMES
+    # shift colors using sine waves
+    r1 = int(108 + 40 * math.sin(2 * math.pi * (t + 0.0)))
+    g1 = int(99 + 80 * math.sin(2 * math.pi * (t + 0.33)))
+    b1 = int(255 + 0 * math.sin(2 * math.pi * (t + 0.66)))
+    r2 = int(90 + 50 * math.sin(2 * math.pi * (t + 0.5)))
+    g2 = int(200 + 30 * math.sin(2 * math.pi * (t + 0.8)))
+    b2 = int(250 + 5 * math.sin(2 * math.pi * (t + 0.2)))
+    # draw horizontal gradient by strips for speed
+    steps = 60
+    for s in range(steps):
+        s_t = s / (steps - 1)
+        r = int(r1 * (1 - s_t) + r2 * s_t)
+        g = int(g1 * (1 - s_t) + g2 * s_t)
+        b = int(b1 * (1 - s_t) + b2 * s_t)
+        x0 = int(s * W / steps)
+        x1 = int((s + 1) * W / steps)
+        draw.rectangle([x0, 0, x1, H], fill=(r, g, b))
+    # add simple title text (PIL default font)
+    try:
+        from PIL import ImageFont
+        # larger banner text for better visibility
+        try:
+            font = ImageFont.truetype("segui.ttf", 48)
+        except Exception:
+            try:
+                font = ImageFont.truetype("arial.ttf", 48)
+            except Exception:
+                font = None
+    except Exception:
+        font = None
+    txt = "Face Recognition Attendance System"
+    # draw a translucent overlay for contrast
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 40))
+    img = Image.alpha_composite(img, overlay)
+    draw = ImageDraw.Draw(img)
+    # text position
+    tx, ty = 20, H // 3 - 10
+    draw.text((tx, ty), txt, fill=(255, 255, 255, 230), font=font)
+    frames.append(img.convert("P", palette=Image.ADAPTIVE))
+
+# save banner GIF
+frames[0].save(BANNER_PATH, save_all=True, append_images=frames[1:], optimize=True, duration=70, loop=0)
+print("Wrote:", BANNER_PATH)
+
+# Icon pulse GIF
+ICON_PATH = os.path.join(IMG_DIR, "icon_pulse.gif")
+S = 64
+frames = []
+FR = 20
+for i in range(FR):
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    t = i / FR
+    # radius pulses between 14..26
+    r = 14 + int(12 * (0.5 + 0.5 * math.sin(2 * math.pi * t)))
+    cx, cy = S // 2, S // 2
+    # glow circles
+    for g in range(3, 0, -1):
+        alpha = int(40 * (1 - g / 4))
+        draw.ellipse((cx - r - g*2, cy - r - g*2, cx + r + g*2, cy + r + g*2), fill=(108, 99, 255, alpha))
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(108, 99, 255, 255))
+    frames.append(img.convert("P", palette=Image.ADAPTIVE))
+
+frames[0].save(ICON_PATH, save_all=True, append_images=frames[1:], optimize=True, duration=60, loop=0)
+print("Wrote:", ICON_PATH)
+
+print("Done: generated animated_banner.gif and icon_pulse.gif in images/")

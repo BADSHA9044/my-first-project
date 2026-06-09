@@ -1,0 +1,58 @@
+import os
+import cv2
+import numpy as np
+import pickle
+from pathlib import Path
+
+# ---------- paths ----------
+IMG_DIR = Path(__file__).parent / "images" / "faces"
+MODEL_DIR = Path(__file__).parent / "models"
+MODEL_DIR.mkdir(exist_ok=True)
+
+model_path = MODEL_DIR / "lbph_model.yml"
+labels_path = MODEL_DIR / "labels.pkl"
+
+# ---------- collect images ----------
+print(" Scanning images/faces for training data...")
+image_paths = list(IMG_DIR.glob("*.jpg"))
+if not image_paths:
+    raise SystemExit("No face images found in images/faces/. Capture some first!")
+
+faces = []
+labels = []
+label_map = {}   # sid -> int label
+rev_map = {}     # int label -> sid
+next_label = 0
+
+for img_path in image_paths:
+    try:
+        # filename looks like SID_YYYYMMDD_HHMMSS.jpg
+        sid = img_path.stem.split("_")[0]
+        if sid not in label_map:
+            label_map[sid] = next_label
+            rev_map[next_label] = sid
+            next_label += 1
+
+        img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            print(f" Could not read {img_path}")
+            continue
+        img = cv2.resize(img, (200, 200))
+        faces.append(img)
+        labels.append(label_map[sid])
+    except Exception as e:
+        print(f" Error with {img_path}: {e}")
+
+labels = np.array(labels)
+
+# ---------- train LBPH recognizer ----------
+print(f" Training model on {len(faces)} images...")
+recognizer = cv2.face.LBPHFaceRecognizer_create()
+recognizer.train(faces, labels)
+recognizer.write(str(model_path))
+
+# ---------- save label mapping ----------
+with open(labels_path, "wb") as f:
+    pickle.dump(rev_map, f)
+
+print(f" Training complete!\nModel saved to: {model_path}\nLabels saved to: {labels_path}")
